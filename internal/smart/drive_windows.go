@@ -68,9 +68,18 @@ type deviceDescriptor struct {
 // which of those we're dealing with (via BusType), even before we've
 // tried anything bus-specific.
 func queryStorageDeviceDescriptor(h windows.Handle) (deviceDescriptor, error) {
-	// STORAGE_PROPERTY_QUERY: PropertyId (u32) + QueryType (u32) + 1-byte
-	// AdditionalParameters placeholder, which StorageDeviceProperty doesn't use.
-	in := make([]byte, 9)
+	// STORAGE_PROPERTY_QUERY: PropertyId (ULONG) + QueryType (ULONG) + a
+	// 1-byte AdditionalParameters placeholder, which StorageDeviceProperty
+	// doesn't use. Naively that's 9 bytes -- but C pads the struct's total
+	// size up to the alignment of its largest member (4, for the two
+	// ULONGs), so sizeof(STORAGE_PROPERTY_QUERY) is actually 12, and the
+	// driver validates InputBufferLength against that real, padded size.
+	// This was the actual bug behind "the command length is incorrect"
+	// all along -- both earlier fixes (IOCTL_DISK_GET_LENGTH_INFO's CTL_CODE,
+	// then STORAGE_PROTOCOL_SPECIFIC_DATA's size in queryNVMeHealthLog) were
+	// real bugs too, but this call runs first and was failing before either
+	// of those ever got reached.
+	in := make([]byte, 12)
 	binary.LittleEndian.PutUint32(in[0:4], storageDeviceProperty)
 	binary.LittleEndian.PutUint32(in[4:8], propertyStandardQuery)
 
