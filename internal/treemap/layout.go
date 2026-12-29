@@ -34,18 +34,45 @@ type Tile struct {
 }
 
 // Layout computes a squarified treemap for items within a width x height
-// rectangle rooted at (0,0). Items with Size <= 0 are dropped entirely --
-// there's no meaningful rectangle to draw for them, and giving them a
-// sliver would distort every other tile's proportions. The returned
-// tiles are not necessarily in the same order as items (they come out
-// largest-first, row by row).
+// rectangle rooted at (0,0), with each tile's area strictly proportional
+// to its Size. Items with Size <= 0 are dropped entirely -- there's no
+// meaningful rectangle to draw for them, and giving them a sliver would
+// distort every other tile's proportions. The returned tiles are not
+// necessarily in the same order as items (they come out largest-first,
+// row by row).
+//
+// Strict proportionality is the textbook definition of a treemap, but
+// it means a handful of items many times larger than the rest will
+// swamp the layout, squeezing everything else into slivers too thin to
+// see or click -- a real folder full of a couple of huge videos next to
+// hundreds of small files is exactly this case. LayoutCompressed trades
+// strict proportionality for usability in that situation.
 func Layout(items []Item, width, height float64) []Tile {
+	return layout(items, width, height, identityWeight)
+}
+
+// LayoutCompressed computes a squarified treemap the same way Layout
+// does, but weights each item's area by the square root of its Size
+// instead of its Size directly. This compresses the size range a
+// layout has to represent: a file 100x bigger than another gets only
+// ~10x the area instead of 100x, so small items stay visible and
+// clickable instead of disappearing next to a few huge ones. Returned
+// tiles keep each item's true Size (for labels/tooltips); only the
+// on-screen area is affected.
+func LayoutCompressed(items []Item, width, height float64) []Tile {
+	return layout(items, width, height, sqrtWeight)
+}
+
+func identityWeight(size int64) float64 { return float64(size) }
+func sqrtWeight(size int64) float64     { return math.Sqrt(float64(size)) }
+
+func layout(items []Item, width, height float64, weight func(int64) float64) []Tile {
 	filtered := make([]Item, 0, len(items))
-	var total int64
+	var total float64
 	for _, it := range items {
 		if it.Size > 0 {
 			filtered = append(filtered, it)
-			total += it.Size
+			total += weight(it.Size)
 		}
 	}
 	if len(filtered) == 0 || total <= 0 || width <= 0 || height <= 0 {
@@ -56,7 +83,7 @@ func Layout(items []Item, width, height float64) []Tile {
 	totalArea := width * height
 	sizes := make([]float64, len(filtered))
 	for i, it := range filtered {
-		sizes[i] = float64(it.Size) / float64(total) * totalArea
+		sizes[i] = weight(it.Size) / total * totalArea
 	}
 
 	rects := squarify(sizes, 0, 0, width, height)

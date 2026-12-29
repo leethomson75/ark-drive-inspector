@@ -192,6 +192,88 @@ func assertNoOverlaps(t *testing.T, tiles []Tile) {
 	}
 }
 
+func TestLayoutCompressedStillCoversAreaWithNoOverlap(t *testing.T) {
+	items := []Item{
+		{Name: "huge1", Size: 1_000_000},
+		{Name: "huge2", Size: 800_000},
+		{Name: "tiny1", Size: 100},
+		{Name: "tiny2", Size: 90},
+		{Name: "tiny3", Size: 80},
+	}
+	const w, h = 1000.0, 600.0
+	tiles := LayoutCompressed(items, w, h)
+	if len(tiles) != len(items) {
+		t.Fatalf("got %d tiles, want %d", len(tiles), len(items))
+	}
+	var totalArea float64
+	for _, tl := range tiles {
+		if tl.W <= 0 || tl.H <= 0 {
+			t.Errorf("tile %s has non-positive dimension: %+v", tl.Name, tl)
+		}
+		totalArea += tl.W * tl.H
+	}
+	if math.Abs(totalArea-w*h) > 1e-3 {
+		t.Errorf("total tile area = %v, want %v", totalArea, w*h)
+	}
+	assertNoOverlaps(t, tiles)
+}
+
+func TestLayoutCompressedGivesSmallItemsMoreRelativeAreaThanLayout(t *testing.T) {
+	// A ~10,000x size disparity: under strict Layout the small item is
+	// all but invisible; under LayoutCompressed (sqrt-weighted) it should
+	// claim a far larger share of the area.
+	items := []Item{
+		{Name: "big", Size: 10_000_000},
+		{Name: "small", Size: 1_000},
+	}
+	const w, h = 1000.0, 1000.0
+
+	strict := Layout(items, w, h)
+	compressed := LayoutCompressed(items, w, h)
+
+	var strictSmallArea, compressedSmallArea float64
+	for _, tl := range strict {
+		if tl.Name == "small" {
+			strictSmallArea = tl.W * tl.H
+		}
+	}
+	for _, tl := range compressed {
+		if tl.Name == "small" {
+			compressedSmallArea = tl.W * tl.H
+		}
+	}
+	if strictSmallArea <= 0 || compressedSmallArea <= 0 {
+		t.Fatalf("didn't find the 'small' tile in both layouts: strict=%v compressed=%v", strictSmallArea, compressedSmallArea)
+	}
+	if compressedSmallArea <= strictSmallArea*5 {
+		t.Errorf("expected LayoutCompressed to give 'small' much more area than strict Layout: strict=%v compressed=%v", strictSmallArea, compressedSmallArea)
+	}
+}
+
+func TestLayoutCompressedPreservesSizeOrdering(t *testing.T) {
+	// Compression changes relative area, but a bigger item should still
+	// end up with at least as much area as a smaller one -- it must not
+	// invert the ordering.
+	items := []Item{
+		{Name: "a", Size: 500},
+		{Name: "b", Size: 400},
+		{Name: "c", Size: 300},
+		{Name: "d", Size: 200},
+		{Name: "e", Size: 100},
+	}
+	tiles := LayoutCompressed(items, 500, 500)
+	areaByName := make(map[string]float64)
+	for _, tl := range tiles {
+		areaByName[tl.Name] = tl.W * tl.H
+	}
+	order := []string{"a", "b", "c", "d", "e"}
+	for i := 0; i < len(order)-1; i++ {
+		if areaByName[order[i]] < areaByName[order[i+1]]-epsilon {
+			t.Errorf("%s (area %v) should be >= %s (area %v)", order[i], areaByName[order[i]], order[i+1], areaByName[order[i+1]])
+		}
+	}
+}
+
 func itoa(i int) string {
 	if i == 0 {
 		return "0"

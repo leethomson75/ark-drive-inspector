@@ -24,10 +24,11 @@ import (
 // button-triggered stand-in the folder-list table needed.
 type treemapTile struct {
 	widget.BaseWidget
-	s     *appState
-	item  treemap.Item
-	bg    *canvas.Rectangle
-	label *canvas.Text
+	s         *appState
+	item      treemap.Item
+	bg        *canvas.Rectangle
+	nameLabel *canvas.Text
+	sizeLabel *canvas.Text
 }
 
 func newTreemapTile(s *appState, item treemap.Item) *treemapTile {
@@ -35,8 +36,15 @@ func newTreemapTile(s *appState, item treemap.Item) *treemapTile {
 	t.bg = canvas.NewRectangle(tileFillColor(item))
 	t.bg.StrokeColor = theme.Color(theme.ColorNameBackground)
 	t.bg.StrokeWidth = 1
-	t.label = canvas.NewText(tileLabelText(item), theme.Color(theme.ColorNameForeground))
-	t.label.TextSize = 12
+	// Two separate canvas.Text objects, not one with an embedded "\n" --
+	// canvas.Text is a single-line primitive ("No formatting or text
+	// parsing will be performed", per Fyne's own docs), so a literal
+	// newline character doesn't break the line, it just renders as a
+	// stray replacement-character glyph between the two halves.
+	t.nameLabel = canvas.NewText(tileNameText(item), theme.Color(theme.ColorNameForeground))
+	t.nameLabel.TextSize = 12
+	t.sizeLabel = canvas.NewText(formatBytes(item.Size), theme.Color(theme.ColorNameForeground))
+	t.sizeLabel.TextSize = 11
 	t.ExtendBaseWidget(t)
 	return t
 }
@@ -79,12 +87,11 @@ func (t *treemapTile) MouseOut() {
 	t.s.restoreSpaceStatus()
 }
 
-func tileLabelText(item treemap.Item) string {
-	name := item.Name
+func tileNameText(item treemap.Item) string {
 	if item.IsDir {
-		name += "/"
+		return item.Name + "/"
 	}
-	return fmt.Sprintf("%s\n%s", name, formatBytes(item.Size))
+	return item.Name
 }
 
 func tileFillColor(item treemap.Item) color.Color {
@@ -98,15 +105,26 @@ type treemapTileRenderer struct {
 
 func (r *treemapTileRenderer) Layout(size fyne.Size) {
 	r.t.bg.Resize(size)
-	// A sliver too small to hold readable text just shows as a plain
-	// colored block -- the same thing WizTree does for its smallest
-	// items, rather than overlapping text spilling out of a tiny tile.
-	if size.Width > 36 && size.Height > 16 {
-		r.t.label.Show()
-		r.t.label.Move(fyne.NewPos(4, 2))
-		r.t.label.Resize(fyne.NewSize(size.Width-8, size.Height-4))
+	// A sliver too small to hold even one readable line just shows as a
+	// plain colored block -- the same thing WizTree does for its
+	// smallest items, rather than text spilling out of a tiny tile.
+	const nameLineHeight = 16
+	const sizeLineHeight = 14
+	if size.Width > 36 && size.Height > nameLineHeight {
+		r.t.nameLabel.Show()
+		r.t.nameLabel.Move(fyne.NewPos(4, 2))
+		r.t.nameLabel.Resize(fyne.NewSize(size.Width-8, nameLineHeight))
 	} else {
-		r.t.label.Hide()
+		r.t.nameLabel.Hide()
+	}
+	// The size line only appears when there's room below the name line
+	// too -- otherwise it would overlap it or spill past the tile.
+	if size.Width > 36 && size.Height > nameLineHeight+sizeLineHeight {
+		r.t.sizeLabel.Show()
+		r.t.sizeLabel.Move(fyne.NewPos(4, 2+nameLineHeight))
+		r.t.sizeLabel.Resize(fyne.NewSize(size.Width-8, sizeLineHeight))
+	} else {
+		r.t.sizeLabel.Hide()
 	}
 }
 
@@ -117,13 +135,15 @@ func (r *treemapTileRenderer) MinSize() fyne.Size {
 func (r *treemapTileRenderer) Refresh() {
 	r.t.bg.FillColor = tileFillColor(r.t.item)
 	r.t.bg.Refresh()
-	r.t.label.Text = tileLabelText(r.t.item)
-	r.t.label.Refresh()
+	r.t.nameLabel.Text = tileNameText(r.t.item)
+	r.t.nameLabel.Refresh()
+	r.t.sizeLabel.Text = formatBytes(r.t.item.Size)
+	r.t.sizeLabel.Refresh()
 	r.Layout(r.t.Size())
 }
 
 func (r *treemapTileRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.t.bg, r.t.label}
+	return []fyne.CanvasObject{r.t.bg, r.t.nameLabel, r.t.sizeLabel}
 }
 
 func (r *treemapTileRenderer) Destroy() {}

@@ -62,7 +62,12 @@ type spaceTreemapRenderer struct {
 }
 
 func (r *spaceTreemapRenderer) Layout(size fyne.Size) {
-	tiles := treemap.Layout(r.v.items(), float64(size.Width), float64(size.Height))
+	// LayoutCompressed (sqrt-weighted area), not Layout (strict
+	// proportionality): a real folder's sizes often span several orders
+	// of magnitude, e.g. a couple of multi-GB videos next to hundreds of
+	// small files, and strict proportionality would squeeze everything
+	// but the few largest items into unreadable, unclickable slivers.
+	tiles := treemap.LayoutCompressed(r.v.items(), float64(size.Width), float64(size.Height))
 	objs := make([]fyne.CanvasObject, len(tiles))
 	for i, tl := range tiles {
 		tile := newTreemapTile(r.v.s, tl.Item)
