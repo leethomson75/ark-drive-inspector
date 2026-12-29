@@ -19,7 +19,7 @@ import (
 //go:embed assets/ark-icon.png
 var arkIconPNG []byte
 
-const appVersion = "1.0.1"
+const appVersion = "1.0.2"
 const appTitle = "ARK Drive Inspector"
 
 // appState holds everything both tabs' widgets and handlers need. It's

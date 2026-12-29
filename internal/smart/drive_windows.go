@@ -32,10 +32,10 @@ const (
 	ioctlStorageQP  = 0x002D1400 // IOCTL_STORAGE_QUERY_PROPERTY
 	ioctlATAPass    = 0x0004D02C // IOCTL_ATA_PASS_THROUGH
 
-	storageDeviceProperty             = 0
-	propertyStandardQuery             = 0
-	storageDeviceProtocolSpecific     = 49 // StorageDeviceProtocolSpecificProperty
-	busTypeNvme                   uint32 = 17
+	storageDeviceProperty          = 0
+	propertyStandardQuery          = 0
+	storageDeviceProtocolSpecific  = 50 // StorageDeviceProtocolSpecificProperty (49 is the *adapter*-level StorageAdapterProtocolSpecificProperty -- easy to mix up, and a real bug this app shipped with once already)
+	busTypeNvme            uint32 = 17
 )
 
 // openPhysicalDrive opens \\.\PhysicalDrive<index> for direct I/O. This is
@@ -196,22 +196,34 @@ func queryNVMeHealthLog(h windows.Handle) ([]byte, error) {
 	binary.LittleEndian.PutUint32(psd[8:12], logPageSMARTHealth)
 	binary.LittleEndian.PutUint32(psd[20:24], 512) // ProtocolDataLength: we want the full 512-byte log page
 
-	out := make([]byte, 8+protocolSpecificLen+512)
+	// The OUTPUT buffer is not a mirror of the input: Windows returns a
+	// STORAGE_PROTOCOL_DATA_DESCRIPTOR, which is Version(4) + Size(4) +
+	// an embedded STORAGE_PROTOCOL_SPECIFIC_DATA(40) -- 48 bytes of header
+	// before the log page payload, not the 40-byte input shape reused as
+	// a header, which is what an earlier version of this function
+	// (wrongly) assumed.
+	const descriptorHeaderLen = 8 + protocolSpecificLen // Version + Size + embedded ProtocolSpecificData
+	out := make([]byte, descriptorHeaderLen+512)
 	var returned uint32
 	err := windows.DeviceIoControl(h, ioctlStorageQP, &in[0], uint32(len(in)), &out[0], uint32(len(out)), &returned, nil)
 	if err != nil {
 		return nil, fmt.Errorf("IOCTL_STORAGE_QUERY_PROPERTY (NVMe log page): %w", err)
 	}
-	// The response is STORAGE_PROTOCOL_SPECIFIC_DATA (same 40-byte shape,
-	// reused as the output header) followed by the log page; ProtocolDataOffset
-	// (at byte 16 of that header) says exactly where the payload starts,
-	// relative to the start of that header.
-	outPSD := out[0:protocolSpecificLen]
-	dataOffset := binary.LittleEndian.Uint32(outPSD[16:20])
-	dataLen := binary.LittleEndian.Uint32(outPSD[20:24])
-	start := int(dataOffset)
+	// ProtocolDataOffset/ProtocolDataLength live inside the embedded
+	// STORAGE_PROTOCOL_SPECIFIC_DATA, which starts at byte 8 of the
+	// descriptor (after Version+Size); within that struct they're at
+	// relative offsets 16 and 20. ProtocolDataOffset itself is documented
+	// as measured from the start of STORAGE_PROTOCOL_SPECIFIC_DATA (its
+	// "typical value" is sizeof(STORAGE_PROTOCOL_SPECIFIC_DATA) -- i.e.
+	// the payload normally starts right after it), so the payload's
+	// absolute position in out is 8 (the Version+Size we skipped) plus
+	// that offset.
+	specificData := out[8 : 8+protocolSpecificLen]
+	dataOffset := binary.LittleEndian.Uint32(specificData[16:20])
+	dataLen := binary.LittleEndian.Uint32(specificData[20:24])
+	start := 8 + int(dataOffset)
 	end := start + int(dataLen)
-	if start < 0 || end > len(out) || dataLen < 120 {
+	if dataOffset == 0 || start < 0 || end > len(out) || dataLen < 120 {
 		return nil, fmt.Errorf("NVMe log page response malformed (offset=%d length=%d)", dataOffset, dataLen)
 	}
 	return out[start:end], nil
