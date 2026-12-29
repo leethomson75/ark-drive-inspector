@@ -19,7 +19,7 @@ import (
 //go:embed assets/ark-icon.png
 var arkIconPNG []byte
 
-const appVersion = "1.1.1"
+const appVersion = "1.2.0"
 const appTitle = "ARK Drive Inspector"
 
 // appState holds everything both tabs' widgets and handlers need. It's
@@ -39,21 +39,25 @@ type appState struct {
 	healthScanBtn  *widget.Button
 
 	// Space tab
-	spaceMu          sync.Mutex
-	spaceResult      *space.ScanResult
-	spaceTree        *space.Tree // full per-directory rollup from the last real disk walk; drilling within it is a cached lookup, not a re-scan
-	spaceScanning    bool
-	spaceHistory     []string // back-stack of previously viewed paths
-	spaceForward     []string // forward-stack: paths you've gone Back from, so Forward can return to them
-	spaceChildTable  *widget.Table
-	spaceLargeTable  *widget.Table
-	spacePathEntry   *widget.Entry
-	spaceVolumeSel   *widget.Select
-	spaceStatus      *widget.Label
-	spaceProgress    *widget.ProgressBarInfinite
-	spaceBackBtn     *widget.Button
-	spaceForwardBtn  *widget.Button
-	spaceScanBtn     *widget.Button
+	spaceMu         sync.Mutex
+	spaceResult     *space.ScanResult
+	spaceTree       *space.Tree // full per-directory rollup from the last real disk walk; drilling within it is a cached lookup, not a re-scan
+	spaceScanning   bool
+	spaceHistory    []string // back-stack of previously viewed paths
+	spaceForward    []string // forward-stack: paths you've gone Back from, so Forward can return to them
+	spaceChildTable *widget.Table
+	spaceLargeTable *widget.Table
+	spacePathEntry  *widget.Entry
+	spaceVolumeSel  *widget.Select
+	spaceStatus     *widget.Label
+	spaceProgress   *widget.ProgressBarInfinite
+	spaceBackBtn    *widget.Button
+	spaceForwardBtn *widget.Button
+	spaceScanBtn    *widget.Button
+	spaceRescanBtn  *widget.Button
+	spaceActionsBtn *widget.Button
+	spaceSelPath    string // currently selected row's path, from either table; "" if nothing selected
+	spaceSelIsDir   bool
 }
 
 // Run builds and shows the main window, blocking until it is closed.

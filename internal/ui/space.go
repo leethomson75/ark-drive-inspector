@@ -86,6 +86,26 @@ func (s *appState) buildSpaceTab() fyne.CanvasObject {
 	})
 	s.spaceForwardBtn.Disable()
 
+	s.spaceRescanBtn = widget.NewButtonWithIcon("Rescan", nil, func() {
+		s.spaceMu.Lock()
+		root := ""
+		if s.spaceResult != nil {
+			root = s.spaceResult.Root
+		}
+		s.spaceMu.Unlock()
+		if root == "" {
+			return
+		}
+		go s.scanFreshSpacePath(root, false)
+	})
+
+	var actionsBtn *widget.Button
+	actionsBtn = widget.NewButtonWithIcon("Actions \u25be", nil, func() {
+		s.showSpaceActionsMenu(actionsBtn)
+	})
+	actionsBtn.Disable()
+	s.spaceActionsBtn = actionsBtn
+
 	exportBtn := widget.NewButton("Export largest-files CSV...", func() {
 		s.exportLargestFilesCSV()
 	})
@@ -98,7 +118,7 @@ func (s *appState) buildSpaceTab() fyne.CanvasObject {
 	s.spaceProgress.Hide()
 
 	toolbar := container.NewVBox(
-		container.NewBorder(nil, nil, container.NewHBox(s.spaceBackBtn, s.spaceForwardBtn, widget.NewLabel("Drive:"), s.spaceVolumeSel), s.spaceScanBtn, s.spacePathEntry),
+		container.NewBorder(nil, nil, container.NewHBox(s.spaceBackBtn, s.spaceForwardBtn, s.spaceRescanBtn, s.spaceActionsBtn, widget.NewLabel("Drive:"), s.spaceVolumeSel), s.spaceScanBtn, s.spacePathEntry),
 	)
 	bottom := container.NewVBox(s.spaceProgress, s.spaceStatus)
 
@@ -151,8 +171,9 @@ func (s *appState) newChildTable() *widget.Table {
 		child := s.spaceResult.Children[id.Row]
 		current := s.spaceResult.Root
 		s.spaceMu.Unlock()
+		s.setSpaceSelection(child.Path, child.IsDir)
 		if !child.IsDir {
-			return // nothing to drill into for a loose file
+			return // nothing to drill into for a loose file -- selecting it is all this click does
 		}
 		s.spaceMu.Lock()
 		s.spaceHistory = append(s.spaceHistory, current)
@@ -220,6 +241,16 @@ func (s *appState) newLargeTable() *widget.Table {
 	}
 	t.SetColumnWidth(largeColPath, 900)
 	t.SetColumnWidth(largeColSize, 110)
+	t.OnSelected = func(id widget.TableCellID) {
+		s.spaceMu.Lock()
+		if s.spaceResult == nil || id.Row < 0 || id.Row >= len(s.spaceResult.LargestFiles) {
+			s.spaceMu.Unlock()
+			return
+		}
+		f := s.spaceResult.LargestFiles[id.Row]
+		s.spaceMu.Unlock()
+		s.setSpaceSelection(f.Path, false) // entries here are always individual files
+	}
 	return t
 }
 
@@ -344,6 +375,7 @@ func (s *appState) updateNavButtons() {
 }
 
 func (s *appState) finishSpaceUpdate(result *space.ScanResult, err error) {
+	s.clearSpaceSelection() // whatever was selected belonged to the view we're about to replace
 	fyne.Do(func() {
 		s.spaceScanBtn.Enable()
 		s.spaceProgress.Hide()
