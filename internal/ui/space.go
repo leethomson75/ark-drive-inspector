@@ -58,16 +58,33 @@ func (s *appState) buildSpaceTab() fyne.CanvasObject {
 	})
 	s.spaceBackBtn = widget.NewButtonWithIcon("\u25c0 Back", nil, func() {
 		s.spaceMu.Lock()
-		if len(s.spaceHistory) == 0 {
+		if len(s.spaceHistory) == 0 || s.spaceResult == nil {
 			s.spaceMu.Unlock()
 			return
 		}
+		current := s.spaceResult.Root
 		prev := s.spaceHistory[len(s.spaceHistory)-1]
 		s.spaceHistory = s.spaceHistory[:len(s.spaceHistory)-1]
+		s.spaceForward = append(s.spaceForward, current)
 		s.spaceMu.Unlock()
 		go s.viewSpacePath(prev)
 	})
 	s.spaceBackBtn.Disable()
+
+	s.spaceForwardBtn = widget.NewButtonWithIcon("Forward \u25b6", nil, func() {
+		s.spaceMu.Lock()
+		if len(s.spaceForward) == 0 || s.spaceResult == nil {
+			s.spaceMu.Unlock()
+			return
+		}
+		current := s.spaceResult.Root
+		next := s.spaceForward[len(s.spaceForward)-1]
+		s.spaceForward = s.spaceForward[:len(s.spaceForward)-1]
+		s.spaceHistory = append(s.spaceHistory, current)
+		s.spaceMu.Unlock()
+		go s.viewSpacePath(next)
+	})
+	s.spaceForwardBtn.Disable()
 
 	exportBtn := widget.NewButton("Export largest-files CSV...", func() {
 		s.exportLargestFilesCSV()
@@ -81,7 +98,7 @@ func (s *appState) buildSpaceTab() fyne.CanvasObject {
 	s.spaceProgress.Hide()
 
 	toolbar := container.NewVBox(
-		container.NewBorder(nil, nil, container.NewHBox(s.spaceBackBtn, widget.NewLabel("Drive:"), s.spaceVolumeSel), s.spaceScanBtn, s.spacePathEntry),
+		container.NewBorder(nil, nil, container.NewHBox(s.spaceBackBtn, s.spaceForwardBtn, widget.NewLabel("Drive:"), s.spaceVolumeSel), s.spaceScanBtn, s.spacePathEntry),
 	)
 	bottom := container.NewVBox(s.spaceProgress, s.spaceStatus)
 
@@ -139,6 +156,7 @@ func (s *appState) newChildTable() *widget.Table {
 		}
 		s.spaceMu.Lock()
 		s.spaceHistory = append(s.spaceHistory, current)
+		s.spaceForward = nil // a genuinely new move invalidates any Forward history, same as a browser
 		s.spaceMu.Unlock()
 		go s.viewSpacePath(child.Path)
 	}
@@ -241,6 +259,7 @@ func (s *appState) scanFreshSpacePath(path string, resetHistory bool) {
 	s.spaceScanning = true
 	if resetHistory {
 		s.spaceHistory = nil
+		s.spaceForward = nil
 	}
 	s.spaceMu.Unlock()
 
@@ -267,23 +286,17 @@ func (s *appState) scanFreshSpacePath(path string, resetHistory bool) {
 		s.spaceResult = result
 	}
 	s.spaceScanning = false
-	hasBack := len(s.spaceHistory) > 0
 	s.spaceMu.Unlock()
 
-	fyne.Do(func() {
-		if hasBack {
-			s.spaceBackBtn.Enable()
-		} else {
-			s.spaceBackBtn.Disable()
-		}
-	})
+	s.updateNavButtons()
 	s.finishSpaceUpdate(result, err)
 }
 
-// viewSpacePath shows path -- drilling into a folder row, or going Back --
-// using the cached Tree from the last real scan whenever path was part of
-// it, which makes this instant (no disk access at all). It only falls
-// back to a fresh walk when path wasn't covered by that tree.
+// viewSpacePath shows path -- drilling into a folder row, or going
+// Back/Forward -- using the cached Tree from the last real scan whenever
+// path was part of it, which makes this instant (no disk access at all).
+// It only falls back to a fresh walk when path wasn't covered by that
+// tree.
 func (s *appState) viewSpacePath(path string) {
 	defer crashlog.Recover("viewSpacePath")
 
@@ -294,18 +307,11 @@ func (s *appState) viewSpacePath(path string) {
 	if tree != nil && tree.Contains(path) {
 		result, err := tree.Result(path)
 		s.spaceMu.Lock()
-		hasBack := len(s.spaceHistory) > 0
 		if err == nil {
 			s.spaceResult = result
 		}
 		s.spaceMu.Unlock()
-		fyne.Do(func() {
-			if hasBack {
-				s.spaceBackBtn.Enable()
-			} else {
-				s.spaceBackBtn.Disable()
-			}
-		})
+		s.updateNavButtons()
 		s.finishSpaceUpdate(result, err)
 		return
 	}
@@ -314,6 +320,27 @@ func (s *appState) viewSpacePath(path string) {
 	// volume, or a typed path outside the last scan) -- fall back to a
 	// real walk, same as the Scan button, but keep the existing history.
 	s.scanFreshSpacePath(path, false)
+}
+
+// updateNavButtons enables/disables Back and Forward to match the current
+// history/forward stacks.
+func (s *appState) updateNavButtons() {
+	s.spaceMu.Lock()
+	hasBack := len(s.spaceHistory) > 0
+	hasForward := len(s.spaceForward) > 0
+	s.spaceMu.Unlock()
+	fyne.Do(func() {
+		if hasBack {
+			s.spaceBackBtn.Enable()
+		} else {
+			s.spaceBackBtn.Disable()
+		}
+		if hasForward {
+			s.spaceForwardBtn.Enable()
+		} else {
+			s.spaceForwardBtn.Disable()
+		}
+	})
 }
 
 func (s *appState) finishSpaceUpdate(result *space.ScanResult, err error) {
@@ -325,6 +352,16 @@ func (s *appState) finishSpaceUpdate(result *space.ScanResult, err error) {
 			dialog.ShowError(err, s.window)
 			return
 		}
+		// ScrollToTop before Refresh: Fyne's Table widget can otherwise
+		// keep rendering based on a viewport/visible-row range sized for
+		// whatever the previous (often shorter) result had, especially
+		// when the row count grows again after shrinking -- this is what
+		// made the folder list appear to go blank after clicking Back
+		// from a smaller subfolder view back to a larger one. Resetting
+		// the scroll position forces the table to recompute its visible
+		// range against the new data before it redraws.
+		s.spaceChildTable.ScrollToTop()
+		s.spaceLargeTable.ScrollToTop()
 		s.spaceChildTable.Refresh()
 		s.spaceLargeTable.Refresh()
 		skipped := ""
