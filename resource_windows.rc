@@ -1,0 +1,11 @@
+// Embeds the ARK emblem as this exe's icon (what Explorer, the taskbar and
+// Alt-Tab show -- internal/ui/assets/ark-icon.png is the separate one Fyne
+// draws as the in-window/title-bar icon at runtime) and, critically, the
+// requireAdministrator manifest from app.manifest: without this, Windows
+// would run the exe as a normal user and every SMART/disk-usage read in
+// it would fail with "access denied". Go's build system automatically
+// links any *.syso file in the main package directory for the matching
+// OS/arch, so resource_windows_amd64.syso (built from this file via
+// windres -- see README) needs no further wiring.
+IDI_ICON1 ICON "internal/ui/assets/ark-icon.ico"
+1 24 "app.manifest"
