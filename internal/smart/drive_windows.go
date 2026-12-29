@@ -28,7 +28,7 @@ const (
 	fileShareRead   = 0x00000001
 	fileShareWrite  = 0x00000002
 	openExisting    = 3
-	ioctlDiskLength = 0x00070050 // IOCTL_DISK_GET_LENGTH_INFO
+	ioctlDiskLength = 0x0007405C // IOCTL_DISK_GET_LENGTH_INFO
 	ioctlStorageQP  = 0x002D1400 // IOCTL_STORAGE_QUERY_PROPERTY
 	ioctlATAPass    = 0x0004D02C // IOCTL_ATA_PASS_THROUGH
 
@@ -178,10 +178,15 @@ func queryNVMeHealthLog(h windows.Handle) ([]byte, error) {
 	const nvmeDataTypeLogPage = 2
 
 	// STORAGE_PROPERTY_QUERY (8 bytes: PropertyId, QueryType) followed by
-	// STORAGE_PROTOCOL_SPECIFIC_DATA (24 bytes: ProtocolType,
+	// STORAGE_PROTOCOL_SPECIFIC_DATA -- 10 ULONGs (40 bytes), not 6: ProtocolType,
 	// DataType, ProtocolDataRequestValue, ProtocolDataRequestSubValue,
-	// ProtocolDataOffset, ProtocolDataLength -- all ULONG).
-	const protocolSpecificLen = 24
+	// ProtocolDataOffset, ProtocolDataLength, FixedProtocolReturnData,
+	// ProtocolDataRequestSubValue2/3/4. Getting this short (as an earlier
+	// version of this function did, at 24 bytes) is exactly what produces
+	// Windows' "the command length is incorrect" from DeviceIoControl --
+	// the driver validates the input buffer against the real 40-byte
+	// struct size before it even looks at the fields inside it.
+	const protocolSpecificLen = 40
 	in := make([]byte, 8+protocolSpecificLen)
 	binary.LittleEndian.PutUint32(in[0:4], storageDeviceProtocolSpecific)
 	binary.LittleEndian.PutUint32(in[4:8], propertyStandardQuery)
@@ -197,7 +202,7 @@ func queryNVMeHealthLog(h windows.Handle) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("IOCTL_STORAGE_QUERY_PROPERTY (NVMe log page): %w", err)
 	}
-	// The response is STORAGE_PROTOCOL_SPECIFIC_DATA (same 24-byte shape,
+	// The response is STORAGE_PROTOCOL_SPECIFIC_DATA (same 40-byte shape,
 	// reused as the output header) followed by the log page; ProtocolDataOffset
 	// (at byte 16 of that header) says exactly where the payload starts,
 	// relative to the start of that header.
