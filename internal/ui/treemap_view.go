@@ -146,11 +146,10 @@ func (r *spaceTreemapRenderer) Layout(size fyne.Size) {
 		return
 	}
 	nested := treemap.LayoutNested(root.Children, float64(size.Width), float64(size.Height), treemapHeaderHeight, treemapMargin)
-	flat := treemap.Flatten(nested)
 
-	objs := make([]fyne.CanvasObject, len(flat))
-	for i, tl := range flat {
-		tile := newTreemapTile(r.v.s, treemap.Item{Name: tl.Name, Path: tl.Path, Size: tl.Size, IsDir: tl.IsDir})
+	objs := make([]fyne.CanvasObject, len(nested))
+	for i, tl := range nested {
+		tile := newTreemapTile(r.v.s, tl)
 		tile.Move(fyne.NewPos(float32(tl.X), float32(tl.Y)))
 		tile.Resize(fyne.NewSize(float32(tl.W), float32(tl.H)))
 		objs[i] = tile

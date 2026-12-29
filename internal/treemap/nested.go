@@ -14,9 +14,17 @@ type Node struct {
 
 // NestedTile is one positioned rectangle in a multi-level layout: the
 // same fields Tile has, plus this node's own children, already laid out
-// and positioned in the same (absolute, top-level) coordinate space --
-// not relative to this tile -- so a renderer can draw the whole result
-// as one flat list without doing any coordinate math of its own.
+// among themselves. A child's X/Y are LOCAL to its parent's own inset
+// content area (i.e. (0,0) is that area's top-left corner), not
+// accumulated into one global coordinate space -- this is deliberate:
+// the intended caller attaches each level as genuine nested Fyne
+// widgets (a child tile positioned relative to its parent, exactly the
+// way any ordinary Fyne container nests its children), so Fyne's own
+// hit-testing can recurse to the most specific tile under the pointer.
+// A flattened, globally-positioned list of siblings was tried first and
+// turned out to break exactly that: with every tile a sibling at one
+// level, clicking a small nested tile resolved to whichever large
+// ancestor tile happened to come first in the list instead.
 type NestedTile struct {
 	Name       string
 	Path       string
@@ -31,18 +39,14 @@ type NestedTile struct {
 // reason: a treemap mixing a few huge items with many small ones needs
 // it at every level, not just the top one). Any directory node that
 // itself has Children is recursively laid out again inside its own
-// tile, inset by headerHeight at the top (room for that folder's own
-// name/size label, drawn by the caller) and margin on the other three
-// sides -- this is what makes nested folders read as visibly "inside"
-// their parent rather than overlapping it edge-to-edge. A tile too
-// small to usefully hold that inset (or a node with no children, or a
-// file) simply gets no nested Children; the caller draws it as a single
-// plain block.
+// tile's inset content area -- headerHeight at the top (room for that
+// folder's own name/size label, drawn by the caller) and margin on the
+// other three sides, so nested folders read as visibly "inside" their
+// parent rather than overlapping it edge to edge. A tile too small to
+// usefully hold that inset (or a node with no children, or a file)
+// simply gets no nested Children; the caller draws it as a single plain
+// block.
 func LayoutNested(nodes []Node, width, height, headerHeight, margin float64) []NestedTile {
-	return layoutNestedAt(nodes, 0, 0, width, height, headerHeight, margin)
-}
-
-func layoutNestedAt(nodes []Node, originX, originY, width, height, headerHeight, margin float64) []NestedTile {
 	items := make([]Item, len(nodes))
 	byPath := make(map[string]Node, len(nodes))
 	for i, n := range nodes {
@@ -59,8 +63,8 @@ func layoutNestedAt(nodes []Node, originX, originY, width, height, headerHeight,
 			Path:  n.Path,
 			Size:  n.Size,
 			IsDir: n.IsDir,
-			X:     originX + tl.X,
-			Y:     originY + tl.Y,
+			X:     tl.X,
+			Y:     tl.Y,
 			W:     tl.W,
 			H:     tl.H,
 		}
@@ -68,28 +72,10 @@ func layoutNestedAt(nodes []Node, originX, originY, width, height, headerHeight,
 			innerW := tl.W - margin*2
 			innerH := tl.H - headerHeight - margin
 			if innerW > 0 && innerH > 0 {
-				nt.Children = layoutNestedAt(n.Children, nt.X+margin, nt.Y+headerHeight, innerW, innerH, headerHeight, margin)
+				nt.Children = LayoutNested(n.Children, innerW, innerH, headerHeight, margin)
 			}
 		}
 		out[i] = nt
-	}
-	return out
-}
-
-// Flatten walks tiles depth-first, pre-order (a tile before its own
-// children), and returns every tile at every level as one flat slice.
-// A renderer that draws in this order naturally draws parents before
-// their children, which is what makes nested blocks appear visually "on
-// top of" the region they're inside rather than hidden beneath it.
-func Flatten(tiles []NestedTile) []NestedTile {
-	out := make([]NestedTile, 0, len(tiles))
-	for _, t := range tiles {
-		children := t.Children
-		t.Children = nil
-		out = append(out, t)
-		if len(children) > 0 {
-			out = append(out, Flatten(children)...)
-		}
 	}
 	return out
 }

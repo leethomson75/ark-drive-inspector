@@ -22,6 +22,18 @@ import (
 // Unlike widget.Table, a custom widget like this one genuinely supports
 // fyne.SecondaryTappable, so right-click here is the real thing, not the
 // button-triggered stand-in the folder-list table needed.
+//
+// A tile with nested contents holds its own children as real child
+// widgets (in its renderer's Objects(), positioned relative to this
+// tile, not as siblings of this tile somewhere else). That's what lets
+// a click on a deeply-nested small tile resolve to that tile and not to
+// whichever large ancestor happens to also contain the point: Fyne's
+// hit-testing recurses through the actual widget tree to find the most
+// specific match, the same way it does for any ordinary nested
+// container. An earlier version flattened every level into one sibling
+// list with manually-computed absolute positions, which rendered
+// correctly but broke exactly this -- overlapping siblings at one level
+// aren't guaranteed to resolve to the topmost/smallest one.
 type treemapTile struct {
 	widget.BaseWidget
 	s         *appState
@@ -29,9 +41,15 @@ type treemapTile struct {
 	bg        *canvas.Rectangle
 	nameLabel *canvas.Text
 	sizeLabel *canvas.Text
+	children  []*treemapTile
 }
 
-func newTreemapTile(s *appState, item treemap.Item) *treemapTile {
+// newTreemapTile builds a tile from a laid-out treemap.NestedTile,
+// recursively building its nested Children as real child tiles
+// positioned relative to this one (tl.Children's X/Y are already local
+// to this tile's own inset content area -- see treemap.LayoutNested).
+func newTreemapTile(s *appState, tl treemap.NestedTile) *treemapTile {
+	item := treemap.Item{Name: tl.Name, Path: tl.Path, Size: tl.Size, IsDir: tl.IsDir}
 	t := &treemapTile{s: s, item: item}
 	t.bg = canvas.NewRectangle(tileFillColor(item))
 	t.bg.StrokeColor = theme.Color(theme.ColorNameBackground)
@@ -45,6 +63,12 @@ func newTreemapTile(s *appState, item treemap.Item) *treemapTile {
 	t.nameLabel.TextSize = 12
 	t.sizeLabel = canvas.NewText(formatBytes(item.Size), theme.Color(theme.ColorNameForeground))
 	t.sizeLabel.TextSize = 11
+	for _, c := range tl.Children {
+		child := newTreemapTile(s, c)
+		child.Move(fyne.NewPos(float32(c.X), float32(c.Y)))
+		child.Resize(fyne.NewSize(float32(c.W), float32(c.H)))
+		t.children = append(t.children, child)
+	}
 	t.ExtendBaseWidget(t)
 	return t
 }
@@ -169,7 +193,12 @@ func (r *treemapTileRenderer) Refresh() {
 }
 
 func (r *treemapTileRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.t.bg, r.t.nameLabel, r.t.sizeLabel}
+	objs := make([]fyne.CanvasObject, 0, 3+len(r.t.children))
+	objs = append(objs, r.t.bg, r.t.nameLabel, r.t.sizeLabel)
+	for _, c := range r.t.children {
+		objs = append(objs, c)
+	}
+	return objs
 }
 
 func (r *treemapTileRenderer) Destroy() {}

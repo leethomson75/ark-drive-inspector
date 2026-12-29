@@ -35,18 +35,56 @@ func TestLayoutNestedChildTilesFitInsideParentInset(t *testing.T) {
 	if len(users.Children) == 0 {
 		t.Fatal("expected Users to have nested children laid out")
 	}
+	// Children's X/Y are LOCAL to the parent's own inset content area
+	// (0,0 = that area's top-left), not offset by the parent's own
+	// position -- that's what lets the UI attach them as genuine nested
+	// Fyne widgets, each positioned relative to its own parent.
+	innerW := users.W - margin*2
+	innerH := users.H - headerHeight - margin
 	for _, c := range users.Children {
-		if c.X < users.X+margin-epsilon {
-			t.Errorf("child %s.X=%v is left of parent's inset left edge %v", c.Name, c.X, users.X+margin)
+		if c.X < -epsilon || c.Y < -epsilon {
+			t.Errorf("child %s has a negative local position: %+v", c.Name, c)
 		}
-		if c.Y < users.Y+headerHeight-epsilon {
-			t.Errorf("child %s.Y=%v is above parent's header-inset top edge %v", c.Name, c.Y, users.Y+headerHeight)
+		if c.X+c.W > innerW+epsilon {
+			t.Errorf("child %s right edge %v exceeds inset width %v", c.Name, c.X+c.W, innerW)
 		}
-		if c.X+c.W > users.X+users.W-margin+epsilon {
-			t.Errorf("child %s right edge %v exceeds parent's inset right edge %v", c.Name, c.X+c.W, users.X+users.W-margin)
+		if c.Y+c.H > innerH+epsilon {
+			t.Errorf("child %s bottom edge %v exceeds inset height %v", c.Name, c.Y+c.H, innerH)
 		}
-		if c.Y+c.H > users.Y+users.H-margin+epsilon {
-			t.Errorf("child %s bottom edge %v exceeds parent's inset bottom edge %v", c.Name, c.Y+c.H, users.Y+users.H-margin)
+	}
+}
+
+func TestLayoutNestedChildrenCoverInsetAreaNoOverlap(t *testing.T) {
+	nodes := []Node{
+		{Name: "a", Path: "/a", Size: 400, IsDir: true, Children: []Node{
+			{Name: "x", Path: "/a/x", Size: 250, IsDir: false},
+			{Name: "y", Path: "/a/y", Size: 150, IsDir: false},
+		}},
+	}
+	const headerHeight, margin = 16.0, 4.0
+	tiles := LayoutNested(nodes, 500, 500, headerHeight, margin)
+	if len(tiles) != 1 {
+		t.Fatalf("got %d top-level tiles, want 1", len(tiles))
+	}
+	a := tiles[0]
+	innerW := a.W - margin*2
+	innerH := a.H - headerHeight - margin
+
+	var childArea float64
+	for _, c := range a.Children {
+		childArea += c.W * c.H
+	}
+	if math.Abs(childArea-innerW*innerH) > 1e-3 {
+		t.Errorf("children cover area %v, want %v (the full inset)", childArea, innerW*innerH)
+	}
+	for i := 0; i < len(a.Children); i++ {
+		for j := i + 1; j < len(a.Children); j++ {
+			c1, c2 := a.Children[i], a.Children[j]
+			overlapW := math.Min(c1.X+c1.W, c2.X+c2.W) - math.Max(c1.X, c2.X)
+			overlapH := math.Min(c1.Y+c1.H, c2.Y+c2.H) - math.Max(c1.Y, c2.Y)
+			if overlapW > epsilon && overlapH > epsilon {
+				t.Errorf("children %s and %s overlap: %+v vs %+v", c1.Name, c2.Name, c1, c2)
+			}
 		}
 	}
 }
@@ -109,7 +147,7 @@ func TestLayoutNestedTooSmallForInsetGetsNoChildren(t *testing.T) {
 	}
 }
 
-func TestFlattenIsPreOrderParentBeforeChildren(t *testing.T) {
+func TestLayoutNestedRecursesMultipleLevels(t *testing.T) {
 	nodes := []Node{
 		{Name: "parent", Path: "/parent", Size: 100, IsDir: true, Children: []Node{
 			{Name: "child", Path: "/parent/child", Size: 100, IsDir: true, Children: []Node{
@@ -118,51 +156,26 @@ func TestFlattenIsPreOrderParentBeforeChildren(t *testing.T) {
 		}},
 	}
 	tiles := LayoutNested(nodes, 1000, 1000, 16, 4)
-	flat := Flatten(tiles)
-
-	order := make([]string, len(flat))
-	for i, tl := range flat {
-		order[i] = tl.Name
+	if len(tiles) != 1 || tiles[0].Name != "parent" {
+		t.Fatalf("top level = %+v, want just 'parent'", tiles)
 	}
-	if len(order) != 3 {
-		t.Fatalf("Flatten returned %v, want 3 entries (parent, child, grandchild)", order)
+	parent := tiles[0]
+	if len(parent.Children) != 1 || parent.Children[0].Name != "child" {
+		t.Fatalf("parent.Children = %+v, want just 'child'", parent.Children)
 	}
-	if order[0] != "parent" || order[1] != "child" || order[2] != "grandchild" {
-		t.Errorf("Flatten order = %v, want [parent child grandchild] (pre-order: parent drawn before its nested children)", order)
+	child := parent.Children[0]
+	if len(child.Children) != 1 || child.Children[0].Name != "grandchild" {
+		t.Fatalf("child.Children = %+v, want just 'grandchild'", child.Children)
 	}
-	// Flatten's returned tiles should have their Children cleared -- the
-	// hierarchy is now expressed purely by list order, not by nesting,
-	// so a renderer doesn't need to recurse.
-	for _, tl := range flat {
-		if tl.Children != nil {
-			t.Errorf("tile %s: Flatten should clear Children, got %+v", tl.Name, tl.Children)
-		}
+	grandchild := child.Children[0]
+	if grandchild.Children != nil {
+		t.Errorf("grandchild (a file) should have no children, got %+v", grandchild.Children)
 	}
-}
-
-func TestFlattenPreservesPositionsUnchanged(t *testing.T) {
-	nodes := []Node{
-		{Name: "a", Path: "/a", Size: 100, IsDir: true, Children: []Node{
-			{Name: "b", Path: "/a/b", Size: 100, IsDir: false},
-		}},
-	}
-	nested := LayoutNested(nodes, 400, 400, 16, 4)
-	flat := Flatten(nested)
-	var aTile, bTile *NestedTile
-	for i := range flat {
-		switch flat[i].Name {
-		case "a":
-			aTile = &flat[i]
-		case "b":
-			bTile = &flat[i]
-		}
-	}
-	if aTile == nil || bTile == nil {
-		t.Fatal("expected both a and b tiles after flattening")
-	}
-	// b should be positioned inside a's inset, same check as the nested
-	// case above, just confirming Flatten didn't lose or shift anything.
-	if bTile.X < aTile.X || bTile.Y < aTile.Y+16-epsilon {
-		t.Errorf("b position %+v not inside a's inset (a=%+v)", bTile, aTile)
+	// Sanity: grandchild's local position is within child's inset, same
+	// check as the two-level case above, one level further down.
+	innerW := child.W - 4*2
+	innerH := child.H - 16 - 4
+	if grandchild.X+grandchild.W > innerW+epsilon || grandchild.Y+grandchild.H > innerH+epsilon {
+		t.Errorf("grandchild %+v doesn't fit within child's inset (%vx%v)", grandchild, innerW, innerH)
 	}
 }
