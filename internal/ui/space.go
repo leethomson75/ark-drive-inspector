@@ -375,7 +375,21 @@ func (s *appState) updateNavButtons() {
 }
 
 func (s *appState) finishSpaceUpdate(result *space.ScanResult, err error) {
-	s.clearSpaceSelection() // whatever was selected belonged to the view we're about to replace
+	if err != nil {
+		s.clearSpaceSelection()
+	} else {
+		// Default the selection to whatever is now being viewed -- a
+		// fresh scan, a drill-down, or Back/Forward all land here, and
+		// in every case "the folder I'm currently looking at" is a
+		// reasonable thing for Actions to act on by default. Clicking a
+		// specific row afterward still overrides this, same as before;
+		// this only stops a drill-down's own view-change from
+		// immediately undoing the selection that triggered it -- which
+		// is what made Actions seem to only work for files (a file
+		// click never causes a view change, so its selection was never
+		// being clobbered like a folder's was).
+		s.setSpaceSelection(result.Root, true)
+	}
 	fyne.Do(func() {
 		s.spaceScanBtn.Enable()
 		s.spaceProgress.Hide()

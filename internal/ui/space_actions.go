@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/dialog"
@@ -143,6 +144,16 @@ func (s *appState) deleteSpacePath(path string, isDir bool) {
 	s.spaceMu.Unlock()
 	if root == "" {
 		return
+	}
+	// If what was deleted is the very folder being viewed (a real case
+	// now that Actions defaults to the current folder, not just a
+	// clicked-on row), re-walking that exact path would just fail --
+	// it's gone. Go up to its parent instead.
+	if root == path {
+		parent := filepath.Dir(root)
+		if parent != root {
+			root = parent
+		}
 	}
 	go s.scanFreshSpacePath(root, false)
 }
