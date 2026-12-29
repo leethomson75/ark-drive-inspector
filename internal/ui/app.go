@@ -19,7 +19,7 @@ import (
 //go:embed assets/ark-icon.png
 var arkIconPNG []byte
 
-const appVersion = "1.2.1"
+const appVersion = "1.3.0"
 const appTitle = "ARK Drive Inspector"
 
 // appState holds everything both tabs' widgets and handlers need. It's
@@ -47,6 +47,8 @@ type appState struct {
 	spaceForward    []string // forward-stack: paths you've gone Back from, so Forward can return to them
 	spaceChildTable *widget.Table
 	spaceLargeTable *widget.Table
+	spaceTreemap    *spaceTreemapView
+	spaceStatusText string // last "real" status line (totals/errors), restored after a treemap-tile hover ends
 	spacePathEntry  *widget.Entry
 	spaceVolumeSel  *widget.Select
 	spaceStatus     *widget.Label

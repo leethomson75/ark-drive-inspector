@@ -40,16 +40,19 @@ func (s *appState) clearSpaceSelection() {
 }
 
 // showSpaceActionsMenu pops up the actions menu for whatever is currently
-// selected, anchored under actionsBtn. This stands in for a right-click
-// context menu -- Fyne's widget.Table has no built-in per-row secondary-tap
-// support to hook into (confirmed against its own docs: no
+// selected, anchored under anchor (the Actions button for the folder
+// list and largest-files tables, or the tile itself for a right-click in
+// the treemap view, which -- unlike widget.Table -- genuinely supports
+// per-object secondary-tap). For the table-driven callers this stands in
+// for a right-click context menu: widget.Table has no built-in per-row
+// secondary-tap support to hook into (confirmed against its own docs: no
 // OnSecondaryTapped field, unlike simpler widgets), and hand-computing
-// which row a raw mouse click landed on on a virtualized table is the kind
-// of pixel-math code that's genuinely risky to ship without being able to
-// click-test it -- this environment can't run or see the actual Windows
-// GUI at all. A button-triggered popup menu reaches the exact same
-// actions through a mechanism Fyne directly supports and documents.
-func (s *appState) showSpaceActionsMenu(actionsBtn *widget.Button) {
+// which row a raw mouse click landed on on a virtualized table is the
+// kind of pixel-math code that's genuinely risky to ship without being
+// able to click-test it -- this environment can't run or see the actual
+// Windows GUI at all. A button-triggered popup menu reaches the exact
+// same actions through a mechanism Fyne directly supports and documents.
+func (s *appState) showSpaceActionsMenu(anchor fyne.CanvasObject) {
 	s.spaceMu.Lock()
 	path := s.spaceSelPath
 	isDir := s.spaceSelIsDir
@@ -77,7 +80,7 @@ func (s *appState) showSpaceActionsMenu(actionsBtn *widget.Button) {
 
 	menu := fyne.NewMenu("", items...)
 	popUp := widget.NewPopUpMenu(menu, s.window.Canvas())
-	popUp.ShowAtRelativePosition(fyne.NewPos(0, actionsBtn.Size().Height), actionsBtn)
+	popUp.ShowAtRelativePosition(fyne.NewPos(0, anchor.Size().Height), anchor)
 }
 
 // openFileLocation opens Windows Explorer with path pre-selected -- the

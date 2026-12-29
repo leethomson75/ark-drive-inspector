@@ -122,8 +122,31 @@ func (s *appState) buildSpaceTab() fyne.CanvasObject {
 	)
 	bottom := container.NewVBox(s.spaceProgress, s.spaceStatus)
 
+	s.spaceTreemap = newSpaceTreemapView(s)
+
+	folderListPane := container.NewBorder(widget.NewLabelWithStyle("Folders (click a row to open it)", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), nil, nil, nil, s.spaceChildTable)
+	treemapPane := container.NewBorder(widget.NewLabelWithStyle("Treemap (click a block to open it, right-click for actions)", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), nil, nil, nil, s.spaceTreemap)
+	treemapPane.Hide() // List view is the default
+
+	viewStack := container.NewStack(folderListPane, treemapPane)
+	viewToggle := widget.NewRadioGroup([]string{"List", "Treemap"}, func(choice string) {
+		if choice == "Treemap" {
+			folderListPane.Hide()
+			treemapPane.Show()
+		} else {
+			treemapPane.Hide()
+			folderListPane.Show()
+		}
+		viewStack.Refresh()
+	})
+	viewToggle.Horizontal = true
+	viewToggle.SetSelected("List")
+
+	topHeader := container.NewBorder(nil, nil, widget.NewLabel("View:"), nil, viewToggle)
+	topPane := container.NewBorder(topHeader, nil, nil, nil, viewStack)
+
 	split := container.NewVSplit(
-		container.NewBorder(widget.NewLabelWithStyle("Folders (click a row to open it)", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), nil, nil, nil, s.spaceChildTable),
+		topPane,
 		container.NewBorder(
 			container.NewBorder(nil, nil, widget.NewLabelWithStyle("Largest files", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), exportBtn),
 			nil, nil, nil, s.spaceLargeTable),
@@ -169,19 +192,33 @@ func (s *appState) newChildTable() *widget.Table {
 			return
 		}
 		child := s.spaceResult.Children[id.Row]
-		current := s.spaceResult.Root
 		s.spaceMu.Unlock()
-		s.setSpaceSelection(child.Path, child.IsDir)
-		if !child.IsDir {
-			return // nothing to drill into for a loose file -- selecting it is all this click does
-		}
-		s.spaceMu.Lock()
-		s.spaceHistory = append(s.spaceHistory, current)
-		s.spaceForward = nil // a genuinely new move invalidates any Forward history, same as a browser
-		s.spaceMu.Unlock()
-		go s.viewSpacePath(child.Path)
+		s.activateChild(child.Path, child.IsDir)
 	}
 	return t
+}
+
+// activateChild is what happens when the user picks a child to act on --
+// a row in the folder-list table, or a tile in the treemap view: a file
+// just gets selected (so Actions has something to act on), a folder also
+// drills into it, pushing the current root onto Back history and
+// clearing Forward, exactly like following a link in a browser.
+func (s *appState) activateChild(path string, isDir bool) {
+	s.spaceMu.Lock()
+	current := ""
+	if s.spaceResult != nil {
+		current = s.spaceResult.Root
+	}
+	s.spaceMu.Unlock()
+	s.setSpaceSelection(path, isDir)
+	if !isDir {
+		return // nothing to drill into for a loose file -- selecting it is all this click does
+	}
+	s.spaceMu.Lock()
+	s.spaceHistory = append(s.spaceHistory, current)
+	s.spaceForward = nil // a genuinely new move invalidates any Forward history, same as a browser
+	s.spaceMu.Unlock()
+	go s.viewSpacePath(path)
 }
 
 func (s *appState) updateChildCell(id widget.TableCellID, label *widget.Label) {
@@ -394,7 +431,7 @@ func (s *appState) finishSpaceUpdate(result *space.ScanResult, err error) {
 		s.spaceScanBtn.Enable()
 		s.spaceProgress.Hide()
 		if err != nil {
-			s.spaceStatus.SetText("Scan failed: " + err.Error())
+			s.setSpaceStatus("Scan failed: " + err.Error())
 			dialog.ShowError(err, s.window)
 			return
 		}
@@ -410,11 +447,30 @@ func (s *appState) finishSpaceUpdate(result *space.ScanResult, err error) {
 		s.spaceLargeTable.ScrollToTop()
 		s.spaceChildTable.Refresh()
 		s.spaceLargeTable.Refresh()
+		if s.spaceTreemap != nil {
+			s.spaceTreemap.SetChildren(result.Children)
+		}
 		skipped := ""
 		if result.SkippedPaths > 0 {
 			skipped = fmt.Sprintf(" (%d item(s) skipped, e.g. permission denied)", result.SkippedPaths)
 		}
-		s.spaceStatus.SetText(fmt.Sprintf("%s: %d files, %s total%s", result.Root, result.TotalFiles, formatBytes(result.TotalBytes), skipped))
+		s.setSpaceStatus(fmt.Sprintf("%s: %d files, %s total%s", result.Root, result.TotalFiles, formatBytes(result.TotalBytes), skipped))
+	})
+}
+
+// setSpaceStatus sets the status line and remembers it as "the real
+// status", so a treemap-tile hover (which borrows the status line to
+// show a path/size) can restore it afterward.
+func (s *appState) setSpaceStatus(text string) {
+	s.spaceStatusText = text
+	s.spaceStatus.SetText(text)
+}
+
+// restoreSpaceStatus puts back whatever the status line last showed
+// before a treemap-tile hover borrowed it.
+func (s *appState) restoreSpaceStatus() {
+	fyne.Do(func() {
+		s.spaceStatus.SetText(s.spaceStatusText)
 	})
 }
 
