@@ -26,3 +26,22 @@ func listVolumeRoots() ([]string, error) {
 	}
 	return roots, nil
 }
+
+// getVolumeSpace calls GetDiskFreeSpaceEx, which reports space for
+// whatever volume path lives on -- path doesn't have to be a volume root
+// itself. Of its three out-parameters we use the second (the volume's
+// true total size) and third (its true total free space); the first
+// (free space available to the calling user specifically, which can be
+// lower under per-user disk quotas) isn't what a "Total/Used/Free"
+// header is after here.
+func getVolumeSpace(path string) (VolumeSpace, error) {
+	pathPtr, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return VolumeSpace{}, fmt.Errorf("UTF16PtrFromString(%s): %w", path, err)
+	}
+	var freeToCaller, total, totalFree uint64
+	if err := windows.GetDiskFreeSpaceEx(pathPtr, &freeToCaller, &total, &totalFree); err != nil {
+		return VolumeSpace{}, fmt.Errorf("GetDiskFreeSpaceEx(%s): %w", path, err)
+	}
+	return VolumeSpace{TotalBytes: int64(total), FreeBytes: int64(totalFree)}, nil
+}

@@ -19,7 +19,7 @@ import (
 //go:embed assets/ark-icon.png
 var arkIconPNG []byte
 
-const appVersion = "1.4.1"
+const appVersion = "1.5.0"
 const appTitle = "ARK Drive Inspector"
 
 // appState holds everything both tabs' widgets and handlers need. It's
@@ -51,6 +51,7 @@ type appState struct {
 	spaceStatusText string // last "real" status line (totals/errors), restored after a treemap-tile hover ends
 	spacePathEntry  *widget.Entry
 	spaceVolumeSel  *widget.Select
+	spaceVolumeInfo *widget.Label // "Total: X   Used: Y (Z%)   Free: W (V%)" for whatever volume was last scanned
 	spaceStatus     *widget.Label
 	spaceProgress   *widget.ProgressBarInfinite
 	spaceBackBtn    *widget.Button

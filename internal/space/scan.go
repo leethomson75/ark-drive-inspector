@@ -220,3 +220,22 @@ func (h *fileEntryHeap) Pop() interface{} {
 func ListVolumeRoots() ([]string, error) {
 	return listVolumeRoots()
 }
+
+// VolumeSpace is the total/free space of the volume a path lives on --
+// the whole disk's numbers (what the OS reports for that volume), not
+// anything derived from a scan of it. A scan's own totals can be less
+// than "used" for several reasons (permission-denied items skipped,
+// files that changed between the scan and now, space the filesystem
+// itself has reserved) -- this is the actual, current, OS-reported
+// figure, the same one a WizTree-style "Total/Used/Free" header shows.
+type VolumeSpace struct {
+	TotalBytes int64
+	FreeBytes  int64
+}
+
+// GetVolumeSpace is implemented per-platform (Windows: GetDiskFreeSpaceEx;
+// everything else: an error, since the only place this ships is Windows).
+// path does not need to be a volume root -- any path on the volume works.
+func GetVolumeSpace(path string) (VolumeSpace, error) {
+	return getVolumeSpace(path)
+}

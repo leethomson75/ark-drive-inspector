@@ -97,13 +97,17 @@ func (t *treemapTile) Tapped(*fyne.PointEvent) {
 
 // TappedSecondary is a genuine right-click (Fyne dispatches it to
 // whichever object under the pointer implements fyne.SecondaryTappable),
-// unlike the folder-list table, which has no per-row hook for this.
-func (t *treemapTile) TappedSecondary(*fyne.PointEvent) {
+// unlike the folder-list table, which has no per-row hook for this. The
+// menu opens at the actual click position (ev.AbsolutePosition), not
+// anchored to the tile itself -- a tile can be a large background region
+// spanning most of the view, so anchoring to its own top-left corner
+// would often show the menu far from where the pointer actually was.
+func (t *treemapTile) TappedSecondary(ev *fyne.PointEvent) {
 	if t.isPlaceholder() {
 		return
 	}
 	t.s.setSpaceSelection(t.item.Path, t.item.IsDir)
-	t.s.showSpaceActionsMenu(t)
+	t.s.showSpaceActionsMenuAt(ev.AbsolutePosition, t.item.Path, t.item.IsDir)
 }
 
 // MouseIn/MouseMoved/MouseOut (desktop.Hoverable) put the full name, kind

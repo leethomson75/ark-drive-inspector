@@ -117,8 +117,11 @@ func (s *appState) buildSpaceTab() fyne.CanvasObject {
 	s.spaceProgress = widget.NewProgressBarInfinite()
 	s.spaceProgress.Hide()
 
+	s.spaceVolumeInfo = widget.NewLabel("")
+
 	toolbar := container.NewVBox(
 		container.NewBorder(nil, nil, container.NewHBox(s.spaceBackBtn, s.spaceForwardBtn, s.spaceRescanBtn, s.spaceActionsBtn, widget.NewLabel("Drive:"), s.spaceVolumeSel), s.spaceScanBtn, s.spacePathEntry),
+		s.spaceVolumeInfo,
 	)
 	bottom := container.NewVBox(s.spaceProgress, s.spaceStatus)
 
@@ -356,6 +359,9 @@ func (s *appState) scanFreshSpacePath(path string, resetHistory bool) {
 	s.spaceScanning = false
 	s.spaceMu.Unlock()
 
+	if err == nil {
+		s.updateVolumeInfo(path)
+	}
 	s.updateNavButtons()
 	s.finishSpaceUpdate(result, err)
 }
@@ -471,6 +477,29 @@ func (s *appState) setSpaceStatus(text string) {
 func (s *appState) restoreSpaceStatus() {
 	fyne.Do(func() {
 		s.spaceStatus.SetText(s.spaceStatusText)
+	})
+}
+
+// updateVolumeInfo sets the Total/Used/Free line for the volume path
+// lives on -- the real, OS-reported figures for the whole disk, not
+// anything derived from the scan itself (see space.VolumeSpace). Shown
+// above both the List and Treemap views, since it doesn't change based
+// on which one is picked or which subfolder is being viewed within one
+// scan. A lookup failure just clears the line rather than showing an
+// error -- this is a nice-to-have header, not something worth a dialog
+// over if, say, a UNC path doesn't support it.
+func (s *appState) updateVolumeInfo(path string) {
+	vs, err := space.GetVolumeSpace(path)
+	text := ""
+	if err == nil && vs.TotalBytes > 0 {
+		used := vs.TotalBytes - vs.FreeBytes
+		usedPct := float64(used) / float64(vs.TotalBytes) * 100
+		freePct := float64(vs.FreeBytes) / float64(vs.TotalBytes) * 100
+		text = fmt.Sprintf("Total Space: %s     Space Used: %s (%.1f%%)     Space Free: %s (%.1f%%)",
+			formatBytes(vs.TotalBytes), formatBytes(used), usedPct, formatBytes(vs.FreeBytes), freePct)
+	}
+	fyne.Do(func() {
+		s.spaceVolumeInfo.SetText(text)
 	})
 }
 

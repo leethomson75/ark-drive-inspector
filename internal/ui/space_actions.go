@@ -39,28 +39,9 @@ func (s *appState) clearSpaceSelection() {
 	})
 }
 
-// showSpaceActionsMenu pops up the actions menu for whatever is currently
-// selected, anchored under anchor (the Actions button for the folder
-// list and largest-files tables, or the tile itself for a right-click in
-// the treemap view, which -- unlike widget.Table -- genuinely supports
-// per-object secondary-tap). For the table-driven callers this stands in
-// for a right-click context menu: widget.Table has no built-in per-row
-// secondary-tap support to hook into (confirmed against its own docs: no
-// OnSecondaryTapped field, unlike simpler widgets), and hand-computing
-// which row a raw mouse click landed on on a virtualized table is the
-// kind of pixel-math code that's genuinely risky to ship without being
-// able to click-test it -- this environment can't run or see the actual
-// Windows GUI at all. A button-triggered popup menu reaches the exact
-// same actions through a mechanism Fyne directly supports and documents.
-func (s *appState) showSpaceActionsMenu(anchor fyne.CanvasObject) {
-	s.spaceMu.Lock()
-	path := s.spaceSelPath
-	isDir := s.spaceSelIsDir
-	s.spaceMu.Unlock()
-	if path == "" {
-		return
-	}
-
+// buildSpaceActionsMenu builds the Open/Copy/Rescan/Delete menu for one
+// path, shared by both ways of bringing it up (see below).
+func (s *appState) buildSpaceActionsMenu(path string, isDir bool) *fyne.Menu {
 	items := []*fyne.MenuItem{
 		fyne.NewMenuItem("Open file location", func() {
 			s.openFileLocation(path)
@@ -77,10 +58,39 @@ func (s *appState) showSpaceActionsMenu(anchor fyne.CanvasObject) {
 	items = append(items, fyne.NewMenuItemSeparator(), fyne.NewMenuItem("Delete...", func() {
 		s.confirmAndDeleteSpacePath(path, isDir)
 	}))
+	return fyne.NewMenu("", items...)
+}
 
-	menu := fyne.NewMenu("", items...)
-	popUp := widget.NewPopUpMenu(menu, s.window.Canvas())
+// showSpaceActionsMenu pops up the actions menu for whatever is currently
+// selected, anchored below anchor -- used by the toolbar's Actions
+// button, which is the button-triggered stand-in for a right-click menu
+// that the folder-list and largest-files tables need: widget.Table has
+// no built-in per-row secondary-tap support to hook into (confirmed
+// against its own docs: no OnSecondaryTapped field, unlike simpler
+// widgets), and hand-computing which row a raw mouse click landed on in
+// a virtualized table is the kind of pixel-math code that's genuinely
+// risky to ship without being able to click-test it -- this environment
+// can't run or see the actual Windows GUI at all.
+func (s *appState) showSpaceActionsMenu(anchor fyne.CanvasObject) {
+	s.spaceMu.Lock()
+	path := s.spaceSelPath
+	isDir := s.spaceSelIsDir
+	s.spaceMu.Unlock()
+	if path == "" {
+		return
+	}
+	popUp := widget.NewPopUpMenu(s.buildSpaceActionsMenu(path, isDir), s.window.Canvas())
 	popUp.ShowAtRelativePosition(fyne.NewPos(0, anchor.Size().Height), anchor)
+}
+
+// showSpaceActionsMenuAt pops up the actions menu for path at an actual
+// screen position -- used by the treemap view's right-click, which
+// (unlike the tables above) is a genuine secondary-tap on a real widget,
+// so it gets a real "menu appears where you clicked" instead of being
+// anchored to a button.
+func (s *appState) showSpaceActionsMenuAt(pos fyne.Position, path string, isDir bool) {
+	popUp := widget.NewPopUpMenu(s.buildSpaceActionsMenu(path, isDir), s.window.Canvas())
+	popUp.ShowAtPosition(pos)
 }
 
 // openFileLocation opens Windows Explorer with path pre-selected -- the
