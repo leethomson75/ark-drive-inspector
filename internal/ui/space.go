@@ -54,7 +54,7 @@ func (s *appState) buildSpaceTab() fyne.CanvasObject {
 		if path == "" {
 			return
 		}
-		go s.runSpaceScan(path, true)
+		go s.scanFreshSpacePath(path, true)
 	})
 	s.spaceBackBtn = widget.NewButtonWithIcon("\u25c0 Back", nil, func() {
 		s.spaceMu.Lock()
@@ -65,7 +65,7 @@ func (s *appState) buildSpaceTab() fyne.CanvasObject {
 		prev := s.spaceHistory[len(s.spaceHistory)-1]
 		s.spaceHistory = s.spaceHistory[:len(s.spaceHistory)-1]
 		s.spaceMu.Unlock()
-		go s.runSpaceScan(prev, false)
+		go s.viewSpacePath(prev)
 	})
 	s.spaceBackBtn.Disable()
 
@@ -121,7 +121,7 @@ func (s *appState) newChildTable() *widget.Table {
 		}
 		obj.(*widget.Label).SetText(childColumnTitles[id.Col])
 	}
-	t.SetColumnWidth(childColName, 320)
+	t.SetColumnWidth(childColName, 520)
 	t.SetColumnWidth(childColType, 80)
 	t.SetColumnWidth(childColSize, 110)
 	t.SetColumnWidth(childColFiles, 90)
@@ -140,7 +140,7 @@ func (s *appState) newChildTable() *widget.Table {
 		s.spaceMu.Lock()
 		s.spaceHistory = append(s.spaceHistory, current)
 		s.spaceMu.Unlock()
-		go s.runSpaceScan(child.Path, false)
+		go s.viewSpacePath(child.Path)
 	}
 	return t
 }
@@ -200,7 +200,7 @@ func (s *appState) newLargeTable() *widget.Table {
 		}
 		obj.(*widget.Label).SetText(largeColumnTitles[id.Col])
 	}
-	t.SetColumnWidth(largeColPath, 460)
+	t.SetColumnWidth(largeColPath, 900)
 	t.SetColumnWidth(largeColSize, 110)
 	return t
 }
@@ -223,8 +223,15 @@ func (s *appState) updateLargeCell(id widget.TableCellID, label *widget.Label) {
 	}
 }
 
-func (s *appState) runSpaceScan(path string, resetHistory bool) {
-	defer crashlog.Recover("runSpaceScan")
+// scanFreshSpacePath does a real recursive disk walk of path, building a
+// full Tree (not just a one-level ScanResult) so that every subfolder
+// found along the way can be viewed later via viewSpacePath without a
+// second walk. This is what the Scan button always does -- an explicit
+// request to walk the disk -- and what drilling down falls back to only
+// when the target path wasn't part of the currently cached tree (a
+// volume switch, or a typed path outside the last scan).
+func (s *appState) scanFreshSpacePath(path string, resetHistory bool) {
+	defer crashlog.Recover("scanFreshSpacePath")
 
 	s.spaceMu.Lock()
 	if s.spaceScanning {
@@ -243,28 +250,76 @@ func (s *appState) runSpaceScan(path string, resetHistory bool) {
 		s.spaceStatus.SetText("Scanning " + path + " ...")
 	})
 
-	result, err := space.ScanDir(path, topNLargestFiles, func(files int, bytes int64) {
+	tree, err := space.ScanTree(path, topNLargestFiles, func(files int, bytes int64) {
 		fyne.Do(func() {
 			s.spaceStatus.SetText(fmt.Sprintf("Scanning %s ... %d files, %s so far", path, files, formatBytes(bytes)))
 		})
 	})
 
-	s.spaceMu.Lock()
-	hasBack := len(s.spaceHistory) > 0
+	var result *space.ScanResult
 	if err == nil {
+		result, err = tree.Result(tree.Root())
+	}
+
+	s.spaceMu.Lock()
+	if err == nil {
+		s.spaceTree = tree
 		s.spaceResult = result
 	}
 	s.spaceScanning = false
+	hasBack := len(s.spaceHistory) > 0
 	s.spaceMu.Unlock()
 
 	fyne.Do(func() {
-		s.spaceScanBtn.Enable()
-		s.spaceProgress.Hide()
 		if hasBack {
 			s.spaceBackBtn.Enable()
 		} else {
 			s.spaceBackBtn.Disable()
 		}
+	})
+	s.finishSpaceUpdate(result, err)
+}
+
+// viewSpacePath shows path -- drilling into a folder row, or going Back --
+// using the cached Tree from the last real scan whenever path was part of
+// it, which makes this instant (no disk access at all). It only falls
+// back to a fresh walk when path wasn't covered by that tree.
+func (s *appState) viewSpacePath(path string) {
+	defer crashlog.Recover("viewSpacePath")
+
+	s.spaceMu.Lock()
+	tree := s.spaceTree
+	s.spaceMu.Unlock()
+
+	if tree != nil && tree.Contains(path) {
+		result, err := tree.Result(path)
+		s.spaceMu.Lock()
+		hasBack := len(s.spaceHistory) > 0
+		if err == nil {
+			s.spaceResult = result
+		}
+		s.spaceMu.Unlock()
+		fyne.Do(func() {
+			if hasBack {
+				s.spaceBackBtn.Enable()
+			} else {
+				s.spaceBackBtn.Disable()
+			}
+		})
+		s.finishSpaceUpdate(result, err)
+		return
+	}
+
+	// Not covered by the cached tree (e.g. it came from a different
+	// volume, or a typed path outside the last scan) -- fall back to a
+	// real walk, same as the Scan button, but keep the existing history.
+	s.scanFreshSpacePath(path, false)
+}
+
+func (s *appState) finishSpaceUpdate(result *space.ScanResult, err error) {
+	fyne.Do(func() {
+		s.spaceScanBtn.Enable()
+		s.spaceProgress.Hide()
 		if err != nil {
 			s.spaceStatus.SetText("Scan failed: " + err.Error())
 			dialog.ShowError(err, s.window)

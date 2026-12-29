@@ -19,7 +19,7 @@ import (
 //go:embed assets/ark-icon.png
 var arkIconPNG []byte
 
-const appVersion = "1.0.3"
+const appVersion = "1.1.0"
 const appTitle = "ARK Drive Inspector"
 
 // appState holds everything both tabs' widgets and handlers need. It's
@@ -41,8 +41,9 @@ type appState struct {
 	// Space tab
 	spaceMu         sync.Mutex
 	spaceResult     *space.ScanResult
+	spaceTree       *space.Tree // full per-directory rollup from the last real disk walk; drilling within it is a cached lookup, not a re-scan
 	spaceScanning   bool
-	spaceHistory    []string // back-stack of previously scanned roots
+	spaceHistory    []string // back-stack of previously viewed paths
 	spaceChildTable *widget.Table
 	spaceLargeTable *widget.Table
 	spacePathEntry  *widget.Entry
