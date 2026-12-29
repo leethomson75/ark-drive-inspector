@@ -45,7 +45,7 @@ type ScanResult struct {
 	Root         string
 	TotalBytes   int64
 	TotalFiles   int
-	SkippedPaths int // entries that couldn't be read (permissions, etc.) -- not fatal, just excluded
+	SkippedPaths int            // entries that couldn't be read (permissions, etc.) -- not fatal, just excluded
 	Children     []ChildSummary // sorted largest first
 	LargestFiles []FileEntry    // sorted largest first, length <= the topN requested
 }

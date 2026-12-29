@@ -213,3 +213,70 @@ func (t *Tree) Result(path string) (*ScanResult, error) {
 
 	return result, nil
 }
+
+// Node is one entry in a nested, in-memory view of a cached subtree: a
+// directory or file with its own immediate children already resolved,
+// recursively, down to however many levels were requested. Unlike
+// Result, which always returns exactly one level, Subtree can return
+// several at once -- for a multi-level treemap that shows nested
+// folders rather than just the one being viewed.
+type Node struct {
+	Name      string
+	Path      string
+	SizeBytes int64
+	Files     int
+	IsDir     bool
+	Children  []Node // nil for a file, or for a directory once maxDepth is reached
+}
+
+// Subtree builds a nested view of root's contents down to maxDepth
+// levels deep (root's immediate children are depth 1), entirely from
+// the cached tree -- no disk access, same as Result. maxDepth < 1 is
+// treated as 1.
+func (t *Tree) Subtree(root string, maxDepth int) (*Node, error) {
+	absPath, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	if !t.Contains(absPath) {
+		return nil, fmt.Errorf("%s was not part of the scanned tree", absPath)
+	}
+	if maxDepth < 1 {
+		maxDepth = 1
+	}
+
+	node := &Node{Name: filepath.Base(absPath), Path: absPath, IsDir: true}
+	if absPath == t.root {
+		node.SizeBytes = t.totalBytes
+		node.Files = t.totalFiles
+	} else if a, ok := t.agg[absPath]; ok {
+		node.SizeBytes = a.SizeBytes
+		node.Files = a.Files
+	}
+	t.buildChildren(node, maxDepth)
+	return node, nil
+}
+
+func (t *Tree) buildChildren(node *Node, depthLeft int) {
+	if depthLeft <= 0 {
+		return
+	}
+	for _, childPath := range t.children[node.Path] {
+		child := Node{
+			Name:  filepath.Base(childPath),
+			Path:  childPath,
+			IsDir: t.isDir[childPath],
+		}
+		if a, ok := t.agg[childPath]; ok {
+			child.SizeBytes = a.SizeBytes
+			child.Files = a.Files
+		}
+		if child.IsDir {
+			t.buildChildren(&child, depthLeft-1)
+		}
+		node.Children = append(node.Children, child)
+	}
+	sort.Slice(node.Children, func(i, j int) bool {
+		return node.Children[i].SizeBytes > node.Children[j].SizeBytes
+	})
+}

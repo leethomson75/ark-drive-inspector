@@ -448,7 +448,7 @@ func (s *appState) finishSpaceUpdate(result *space.ScanResult, err error) {
 		s.spaceChildTable.Refresh()
 		s.spaceLargeTable.Refresh()
 		if s.spaceTreemap != nil {
-			s.spaceTreemap.SetChildren(result.Children)
+			s.spaceTreemap.SetRoot(result.Root)
 		}
 		skipped := ""
 		if result.SkippedPaths > 0 {

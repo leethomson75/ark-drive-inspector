@@ -141,6 +141,95 @@ func TestScanTreeDoesNotFollowSymlinkLoop(t *testing.T) {
 	}
 }
 
+func TestSubtreeNestsMultipleLevels(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "Users", "AppData", "Local", "Microsoft", "x.dat"), 2000)
+	writeFile(t, filepath.Join(root, "Users", "AppData", "Local", "Outlook", "y.pst"), 1300)
+	writeFile(t, filepath.Join(root, "Users", "loose.txt"), 100)
+	writeFile(t, filepath.Join(root, "Windows", "z.sys"), 500)
+
+	tree, err := ScanTree(root, 10, nil)
+	if err != nil {
+		t.Fatalf("ScanTree: %v", err)
+	}
+	node, err := tree.Subtree(tree.root, 4)
+	if err != nil {
+		t.Fatalf("Subtree: %v", err)
+	}
+	if node.SizeBytes != 3900 || node.Files != 4 {
+		t.Errorf("root node = %+v, want SizeBytes=3900 Files=4", node)
+	}
+
+	byName := func(nodes []Node, name string) *Node {
+		for i := range nodes {
+			if nodes[i].Name == name {
+				return &nodes[i]
+			}
+		}
+		return nil
+	}
+
+	users := byName(node.Children, "Users")
+	if users == nil || !users.IsDir || users.SizeBytes != 3400 {
+		t.Fatalf("Users = %+v, want IsDir=true SizeBytes=3400", users)
+	}
+	appData := byName(users.Children, "AppData")
+	if appData == nil || appData.SizeBytes != 3300 {
+		t.Fatalf("Users/AppData = %+v, want SizeBytes=3300", appData)
+	}
+	local := byName(appData.Children, "Local")
+	if local == nil || local.SizeBytes != 3300 {
+		t.Fatalf("Users/AppData/Local = %+v, want SizeBytes=3300", local)
+	}
+	// maxDepth=4 means root(0) -> Users(1) -> AppData(2) -> Local(3) ->
+	// Microsoft/Outlook(4), so Local's own children (depth 4) should be
+	// resolved, but Microsoft/Outlook (depth 5) should not recurse
+	// further -- they're files at that point anyway here, so this also
+	// doubles as confirming a leaf directory's Children is nil/empty
+	// rather than erroring.
+	microsoft := byName(local.Children, "Microsoft")
+	if microsoft == nil || microsoft.SizeBytes != 2000 {
+		t.Fatalf("Local/Microsoft = %+v, want SizeBytes=2000", microsoft)
+	}
+}
+
+func TestSubtreeMaxDepthStopsRecursion(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a", "b", "c", "deep.txt"), 10)
+
+	tree, err := ScanTree(root, 10, nil)
+	if err != nil {
+		t.Fatalf("ScanTree: %v", err)
+	}
+	node, err := tree.Subtree(tree.root, 1)
+	if err != nil {
+		t.Fatalf("Subtree: %v", err)
+	}
+	if len(node.Children) != 1 || node.Children[0].Name != "a" {
+		t.Fatalf("depth-1 children = %+v, want just 'a'", node.Children)
+	}
+	if node.Children[0].Children != nil {
+		t.Errorf("depth-1 should not resolve a's own children, got %+v", node.Children[0].Children)
+	}
+	// But the totals are still correct even though we didn't descend --
+	// they come from the cached agg, not from walking Children.
+	if node.Children[0].SizeBytes != 10 {
+		t.Errorf("a.SizeBytes = %d, want 10 (rolled up regardless of depth)", node.Children[0].SizeBytes)
+	}
+}
+
+func TestSubtreeRejectsPathOutsideTree(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a.txt"), 10)
+	tree, err := ScanTree(root, 10, nil)
+	if err != nil {
+		t.Fatalf("ScanTree: %v", err)
+	}
+	if _, err := tree.Subtree(filepath.Join(root, "never-scanned"), 3); err == nil {
+		t.Error("Subtree should error for a path outside the scanned tree")
+	}
+}
+
 func TestScanTreeEmptyFolder(t *testing.T) {
 	root := t.TempDir()
 	tree, err := ScanTree(root, 10, nil)

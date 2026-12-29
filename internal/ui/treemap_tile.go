@@ -53,9 +53,21 @@ func (t *treemapTile) CreateRenderer() fyne.WidgetRenderer {
 	return &treemapTileRenderer{t: t}
 }
 
+// isPlaceholder is true for the synthetic "+N more item(s)" tile the
+// treemap substitutes when a folder has more children than are worth
+// drawing individually (see convertTreemapNode): it stands in for
+// several real items at once, not one path on disk, so there's nothing
+// for a click, right-click or hover to sensibly act on.
+func (t *treemapTile) isPlaceholder() bool {
+	return t.item.Path == ""
+}
+
 // Tapped drills into a folder tile or selects a file tile, same as a
 // click on the matching row in the folder-list table.
 func (t *treemapTile) Tapped(*fyne.PointEvent) {
+	if t.isPlaceholder() {
+		return
+	}
 	t.s.activateChild(t.item.Path, t.item.IsDir)
 }
 
@@ -63,6 +75,9 @@ func (t *treemapTile) Tapped(*fyne.PointEvent) {
 // whichever object under the pointer implements fyne.SecondaryTappable),
 // unlike the folder-list table, which has no per-row hook for this.
 func (t *treemapTile) TappedSecondary(*fyne.PointEvent) {
+	if t.isPlaceholder() {
+		return
+	}
 	t.s.setSpaceSelection(t.item.Path, t.item.IsDir)
 	t.s.showSpaceActionsMenu(t)
 }
@@ -71,11 +86,16 @@ func (t *treemapTile) TappedSecondary(*fyne.PointEvent) {
 // and size in the status line while hovering -- useful since a small
 // tile's own label is often truncated or hidden entirely.
 func (t *treemapTile) MouseIn(*desktop.MouseEvent) {
-	kind := "File"
-	if t.item.IsDir {
-		kind = "Folder"
+	var text string
+	if t.isPlaceholder() {
+		text = fmt.Sprintf("%s (%s, not broken out individually)", t.item.Name, formatBytes(t.item.Size))
+	} else {
+		kind := "File"
+		if t.item.IsDir {
+			kind = "Folder"
+		}
+		text = fmt.Sprintf("%s: %s (%s)", kind, t.item.Path, formatBytes(t.item.Size))
 	}
-	text := fmt.Sprintf("%s: %s (%s)", kind, t.item.Path, formatBytes(t.item.Size))
 	fyne.Do(func() {
 		t.s.spaceStatus.SetText(text)
 	})
@@ -95,6 +115,12 @@ func tileNameText(item treemap.Item) string {
 }
 
 func tileFillColor(item treemap.Item) color.Color {
+	if item.Path == "" {
+		// The synthetic "+N more item(s)" placeholder: a neutral gray
+		// rather than a hash-of-name color, so it reads as "this isn't
+		// one real item" rather than just another randomly-colored tile.
+		return color.NRGBA{R: 90, G: 90, B: 90, A: 255}
+	}
 	rgb := treemap.ColorFor(item.Name, item.IsDir)
 	return color.NRGBA{R: rgb.R, G: rgb.G, B: rgb.B, A: 255}
 }
