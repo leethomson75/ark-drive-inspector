@@ -125,6 +125,13 @@ func themeSwatch(bg, sidebar, accent color.Color) fyne.CanvasObject {
 	base.StrokeWidth = 1
 	base.Resize(fyne.NewSize(w, h))
 	base.Move(fyne.NewPos(0, 0))
+	// container.NewWithoutLayout below has no Layout, so its own MinSize()
+	// is just the max of its children's MinSize -- a plain canvas.Rectangle
+	// reports (1,1) regardless of the Resize call above. Without this, the
+	// swatch reported almost no size to the HBox that lays out Dark/Light/
+	// Auto side by side, so the three swatches ended up stacked on top of
+	// each other instead of spaced out.
+	base.SetMinSize(fyne.NewSize(w, h))
 
 	side := canvas.NewRectangle(sidebar)
 	side.Resize(fyne.NewSize(w*0.32, h))

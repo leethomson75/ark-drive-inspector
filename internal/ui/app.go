@@ -22,7 +22,7 @@ var arkIconPNG []byte
 //go:embed assets/ark-logo.png
 var arkLogoPNG []byte
 
-const appVersion = "1.8.0"
+const appVersion = "1.8.1"
 const appTitle = "ARK Drive Inspector"
 
 // manifestURL is where this app's own version.json is published --
