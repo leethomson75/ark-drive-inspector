@@ -12,6 +12,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/widget"
 
+	"github.com/leethomson75/ark-drive-inspector/internal/selfupdate"
 	"github.com/leethomson75/ark-drive-inspector/internal/smart"
 	"github.com/leethomson75/ark-drive-inspector/internal/space"
 )
@@ -22,6 +23,10 @@ var arkIconPNG []byte
 const appVersion = "1.6.0"
 const appTitle = "ARK Drive Inspector"
 
+// manifestURL is where this app's own version.json is published --
+// Settings > Updates checks it to see if a newer build is available.
+const manifestURL = "https://ark-toolbox.netlify.app/version-ark-drive-inspector.json"
+
 // appState holds everything both tabs' widgets and handlers need. It's
 // one struct covering both tabs (rather than two separate ones) because
 // both need the shared fyneApp/window for dialogs and file-save, and
@@ -30,8 +35,15 @@ type appState struct {
 	fyneApp fyne.App
 	window  fyne.Window
 
-	// Theme (light/dark), chosen in Settings and persisted across launches.
-	lightMode bool
+	// Theme (Dark/Light/Auto), chosen in Settings and persisted across
+	// launches.
+	themeMode string
+
+	// Settings > Updates
+	updatesStatus    *widget.Label
+	updatesApplyBtn  *widget.Button
+	updatesFound     *selfupdate.Info
+	autoCheckUpdates bool
 
 	// Health tab
 	healthMu       sync.Mutex
@@ -66,16 +78,19 @@ type appState struct {
 	spaceSelIsDir   bool
 }
 
-// lightModePreferenceKey is where the user's light/dark choice is
-// persisted (Fyne's Preferences API, backed by a per-app-ID file/registry
-// entry -- the same mechanism used for any other app setting).
-const lightModePreferenceKey = "lightMode"
+// Preference keys, persisted via Fyne's Preferences API (a per-app-ID
+// file/registry entry -- the same mechanism used for every setting below).
+const (
+	lightModePreferenceKey  = "lightMode" // legacy bool, from before the Dark/Light/Auto picker existed
+	themeModePreferenceKey  = "themeMode" // "dark", "light" or "auto"
+	autoUpdatePreferenceKey = "autoCheckForUpdates"
+)
 
 // Run builds and shows the main window, blocking until it is closed.
 func Run() {
 	a := app.NewWithID("com.rcstechnologies.ark-drive-inspector")
-	lightMode := a.Preferences().BoolWithFallback(lightModePreferenceKey, false)
-	a.Settings().SetTheme(arkTheme{light: lightMode})
+	themeMode := a.Preferences().StringWithFallback(themeModePreferenceKey, legacyThemeMode(a))
+	a.Settings().SetTheme(newArkTheme(themeMode))
 	icon := fyne.NewStaticResource("ark-icon.png", arkIconPNG)
 	a.SetIcon(icon)
 
@@ -83,7 +98,12 @@ func Run() {
 	w.SetIcon(icon)
 	w.Resize(fyne.NewSize(980, 620))
 
-	s := &appState{fyneApp: a, window: w, lightMode: lightMode}
+	s := &appState{
+		fyneApp:          a,
+		window:           w,
+		themeMode:        themeMode,
+		autoCheckUpdates: a.Preferences().BoolWithFallback(autoUpdatePreferenceKey, true),
+	}
 
 	tabs := container.NewAppTabs(
 		container.NewTabItem("Health", s.buildHealthTab()),
@@ -91,13 +111,35 @@ func Run() {
 		container.NewTabItem("Settings", s.buildSettingsTab()),
 	)
 	w.SetContent(tabs)
+
+	if s.autoCheckUpdates {
+		go s.checkForUpdatesInBackground()
+	}
+
 	w.ShowAndRun()
 }
 
-// setLightMode switches the app's theme live (no restart needed) and
+// legacyThemeMode reads the old boolean lightMode preference (from before
+// the Dark/Light/Auto picker existed) so upgrading doesn't reset anyone's
+// choice back to Dark.
+func legacyThemeMode(a fyne.App) string {
+	if a.Preferences().BoolWithFallback(lightModePreferenceKey, false) {
+		return themeModeLight
+	}
+	return themeModeDark
+}
+
+// setThemeMode switches the app's theme live (no restart needed) and
 // persists the choice for next launch.
-func (s *appState) setLightMode(light bool) {
-	s.lightMode = light
-	s.fyneApp.Preferences().SetBool(lightModePreferenceKey, light)
-	s.fyneApp.Settings().SetTheme(arkTheme{light: light})
+func (s *appState) setThemeMode(mode string) {
+	s.themeMode = mode
+	s.fyneApp.Preferences().SetString(themeModePreferenceKey, mode)
+	s.fyneApp.Settings().SetTheme(newArkTheme(mode))
+}
+
+// setAutoCheckUpdates persists the "Automatically check for updates on
+// launch" preference.
+func (s *appState) setAutoCheckUpdates(on bool) {
+	s.autoCheckUpdates = on
+	s.fyneApp.Preferences().SetBool(autoUpdatePreferenceKey, on)
 }

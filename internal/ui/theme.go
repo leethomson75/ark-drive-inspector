@@ -7,6 +7,14 @@ import (
 	"fyne.io/fyne/v2/theme"
 )
 
+// Theme mode choices, as stored in Preferences and shown in Settings'
+// visual Theme picker.
+const (
+	themeModeDark  = "dark"
+	themeModeLight = "light"
+	themeModeAuto  = "auto" // follows the OS's own light/dark setting
+)
+
 // arkTheme applies The ARK's own palette (the same tokens CoreVault itself
 // uses -- see docs/design-system in the CoreVault repo) on top of Fyne's
 // built-in theme, which supplies everything this doesn't override (fonts,
@@ -15,13 +23,18 @@ import (
 // to the same product family as CoreVault rather than looking like a
 // generic desktop tool.
 //
-// light switches between The ARK's dark palette (the original, and still
-// the default) and a light counterpart -- deliberately picked by the user
-// via Settings rather than following the OS's own light/dark setting, so
-// it stays put across launches and doesn't depend on the machine's own
-// theme setting.
+// mode is one of the themeMode* constants above. For "dark" and "light"
+// the palette is fixed regardless of the OS's own setting; "auto" instead
+// reads the variant Fyne passes into Color on every call, which already
+// tracks the OS's light/dark setting live -- that's the documented
+// purpose of the variant argument, so "auto" needs no polling or listener
+// of its own (confirmed via `go doc fyne.io/fyne/v2.Settings`).
 type arkTheme struct {
-	light bool
+	mode string
+}
+
+func newArkTheme(mode string) arkTheme {
+	return arkTheme{mode: mode}
 }
 
 // The ARK's palette. Kept as plain hex-derived values here rather than
@@ -57,15 +70,30 @@ var (
 	arkBorderLight = color.NRGBA{R: 0xdc, G: 0xe0, B: 0xec, A: 0xff}
 )
 
+// isLight decides whether to use the light palette for this Color call:
+// fixed by mode for "dark"/"light", or taken from Fyne's live variant
+// argument for "auto".
+func (t arkTheme) isLight(variant fyne.ThemeVariant) bool {
+	switch t.mode {
+	case themeModeLight:
+		return true
+	case themeModeDark:
+		return false
+	default: // themeModeAuto
+		return variant == theme.VariantLight
+	}
+}
+
 func (t arkTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
+	light := t.isLight(variant)
 	switch name {
 	case theme.ColorNameBackground:
-		if t.light {
+		if light {
 			return arkBgLight
 		}
 		return arkSidebar
 	case theme.ColorNameForeground:
-		if t.light {
+		if light {
 			return arkTextLight
 		}
 		return arkText
@@ -76,31 +104,31 @@ func (t arkTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) col
 	case theme.ColorNameForegroundOnPrimary:
 		return arkOnAction
 	case theme.ColorNameHover:
-		if t.light {
+		if light {
 			return arkHoverLight
 		}
 		return arkHover
 	case theme.ColorNamePressed:
 		return arkBlue
 	case theme.ColorNameInputBackground, theme.ColorNameMenuBackground, theme.ColorNameOverlayBackground, theme.ColorNameHeaderBackground:
-		if t.light {
+		if light {
 			return arkRaisedLight
 		}
 		return arkRaised
 	case theme.ColorNameInputBorder, theme.ColorNameSeparator:
-		if t.light {
+		if light {
 			return arkBorderLight
 		}
 		return arkRaised
 	case theme.ColorNameDisabled, theme.ColorNamePlaceHolder:
-		if t.light {
+		if light {
 			return arkMutedLight
 		}
 		return arkMuted
 	case theme.ColorNameScrollBar:
 		return arkCyan
 	default:
-		if t.light {
+		if light {
 			return theme.DefaultTheme().Color(name, theme.VariantLight)
 		}
 		return theme.DefaultTheme().Color(name, theme.VariantDark)
