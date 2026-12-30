@@ -9,7 +9,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
-	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/leethomson75/ark-drive-inspector/internal/selfupdate"
@@ -20,7 +19,10 @@ import (
 //go:embed assets/ark-icon.png
 var arkIconPNG []byte
 
-const appVersion = "1.7.0"
+//go:embed assets/ark-logo.png
+var arkLogoPNG []byte
+
+const appVersion = "1.8.0"
 const appTitle = "ARK Drive Inspector"
 
 // manifestURL is where this app's own version.json is published --
@@ -34,6 +36,11 @@ const manifestURL = "https://ark-toolbox.netlify.app/version-ark-drive-inspector
 type appState struct {
 	fyneApp fyne.App
 	window  fyne.Window
+
+	// Sidebar navigation
+	content   *fyne.Container
+	navByKey  map[string]*navEntry
+	activeKey string
 
 	// Theme (Dark/Light/Auto), chosen in Settings and persisted across
 	// launches.
@@ -101,16 +108,13 @@ func Run() {
 	s := &appState{
 		fyneApp:          a,
 		window:           w,
+		navByKey:         map[string]*navEntry{},
 		themeMode:        themeMode,
 		autoCheckUpdates: a.Preferences().BoolWithFallback(autoUpdatePreferenceKey, true),
 	}
 
-	tabs := container.NewAppTabs(
-		container.NewTabItem("Health", s.buildHealthTab()),
-		container.NewTabItem("Space", s.buildSpaceTab()),
-		container.NewTabItem("Settings", s.buildSettingsTab()),
-	)
-	w.SetContent(tabs)
+	w.SetContent(s.buildRootLayout())
+	s.selectPage("home")
 
 	if s.autoCheckUpdates {
 		go s.checkForUpdatesInBackground()
