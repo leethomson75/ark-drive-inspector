@@ -19,7 +19,7 @@ import (
 //go:embed assets/ark-icon.png
 var arkIconPNG []byte
 
-const appVersion = "1.5.0"
+const appVersion = "1.6.0"
 const appTitle = "ARK Drive Inspector"
 
 // appState holds everything both tabs' widgets and handlers need. It's
@@ -29,6 +29,9 @@ const appTitle = "ARK Drive Inspector"
 type appState struct {
 	fyneApp fyne.App
 	window  fyne.Window
+
+	// Theme (light/dark), chosen in Settings and persisted across launches.
+	lightMode bool
 
 	// Health tab
 	healthMu       sync.Mutex
@@ -63,10 +66,16 @@ type appState struct {
 	spaceSelIsDir   bool
 }
 
+// lightModePreferenceKey is where the user's light/dark choice is
+// persisted (Fyne's Preferences API, backed by a per-app-ID file/registry
+// entry -- the same mechanism used for any other app setting).
+const lightModePreferenceKey = "lightMode"
+
 // Run builds and shows the main window, blocking until it is closed.
 func Run() {
 	a := app.NewWithID("com.rcstechnologies.ark-drive-inspector")
-	a.Settings().SetTheme(arkTheme{})
+	lightMode := a.Preferences().BoolWithFallback(lightModePreferenceKey, false)
+	a.Settings().SetTheme(arkTheme{light: lightMode})
 	icon := fyne.NewStaticResource("ark-icon.png", arkIconPNG)
 	a.SetIcon(icon)
 
@@ -74,12 +83,21 @@ func Run() {
 	w.SetIcon(icon)
 	w.Resize(fyne.NewSize(980, 620))
 
-	s := &appState{fyneApp: a, window: w}
+	s := &appState{fyneApp: a, window: w, lightMode: lightMode}
 
 	tabs := container.NewAppTabs(
 		container.NewTabItem("Health", s.buildHealthTab()),
 		container.NewTabItem("Space", s.buildSpaceTab()),
+		container.NewTabItem("Settings", s.buildSettingsTab()),
 	)
 	w.SetContent(tabs)
 	w.ShowAndRun()
+}
+
+// setLightMode switches the app's theme live (no restart needed) and
+// persists the choice for next launch.
+func (s *appState) setLightMode(light bool) {
+	s.lightMode = light
+	s.fyneApp.Preferences().SetBool(lightModePreferenceKey, light)
+	s.fyneApp.Settings().SetTheme(arkTheme{light: light})
 }
